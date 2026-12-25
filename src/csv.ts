@@ -6,6 +6,7 @@ function parseCsvRows(text: string): string[][] {
   let row: string[] = []
   let value = ''
   let quoted = false
+  let closedQuote = false
 
   for (let i = 0; i < text.length; i += 1) {
     const char = text[i]
@@ -14,25 +15,33 @@ function parseCsvRows(text: string): string[][] {
       if (char === '"' && next === '"') {
         value += '"'
         i += 1
-      } else if (char === '"') quoted = false
+      } else if (char === '"') { quoted = false; closedQuote = true }
       else value += char
       continue
     }
-    if (char === '"') quoted = true
-    else if (char === ',') {
+    if (closedQuote && char !== ',' && char !== '\r' && char !== '\n') {
+      throw new Error('CSVの引用符の後に不正な文字があります。')
+    }
+    if (char === '"') {
+      if (value.length > 0 || closedQuote) throw new Error('CSVの引用符が正しくありません。')
+      quoted = true
+    } else if (char === ',') {
       row.push(value)
       value = ''
-    } else if (char === '\n') {
-      row.push(value.replace(/\r$/, ''))
+      closedQuote = false
+    } else if (char === '\n' || char === '\r') {
+      if (char === '\r' && next === '\n') i += 1
+      row.push(value)
       rows.push(row)
       row = []
       value = ''
+      closedQuote = false
     } else value += char
   }
 
   if (quoted) throw new Error('CSVの引用符が閉じられていません。')
-  if (value.length > 0 || row.length > 0) {
-    row.push(value.replace(/\r$/, ''))
+  if (value.length > 0 || row.length > 0 || closedQuote) {
+    row.push(value)
     rows.push(row)
   }
   return rows
@@ -49,7 +58,9 @@ export function importCardsFromCsv(text: string): MemoryCard[] {
 
   let start = 0
   const first = rows[0]?.map((value) => value.trim().toLowerCase()) ?? []
-  if (['question', '問題', '問題文'].includes(first[0] ?? '')) start = 1
+  // A genuine card may itself be the English word 'question' or Japanese '問題'.
+  if (['question', '問題', '問題文'].includes(first[0] ?? '') &&
+      ['correct_answer', 'correct answer', '正解', '正答', '正解答', '答え'].includes(first[1] ?? '')) start = 1
 
   const now = Date.now()
   return rows.slice(start).flatMap((row): MemoryCard[] => {
